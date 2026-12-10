@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -11,8 +12,8 @@ namespace Seanzo.PostProcess.Player
     {
         EffectOverrideEngine _engine;
 
-        readonly Dictionary<VolumeParameter, Vector4> _neutral = new();
-        readonly Dictionary<VolumeParameter, Coroutine> _running = new();
+        readonly Dictionary<VolumeParameter, Vector4> _neutral = new(ParameterIdentity.Instance);
+        readonly HashSet<VolumeParameter> _running = new(ParameterIdentity.Instance);
 
         void Awake()
         {
@@ -22,12 +23,9 @@ namespace Seanzo.PostProcess.Player
         void OnDisable()
         {
             StopAllCoroutines();
-            foreach (KeyValuePair<VolumeParameter, Coroutine> entry in _running)
+            foreach (KeyValuePair<VolumeParameter, Vector4> entry in _neutral)
             {
-                if (_neutral.TryGetValue(entry.Key, out Vector4 neutral))
-                {
-                    VolumeParameterAccess.Write(entry.Key, neutral);
-                }
+                VolumeParameterAccess.Write(entry.Key, entry.Value);
             }
             _running.Clear();
             _neutral.Clear();
@@ -41,7 +39,7 @@ namespace Seanzo.PostProcess.Player
             }
 
             var resolved = new List<(VolumeParameter parameter, ParameterBinding binding)>(config.bindings.Count);
-            var targeted = new HashSet<VolumeParameter>();
+            var targeted = new HashSet<VolumeParameter>(ParameterIdentity.Instance);
 
             foreach (ParameterBinding binding in config.bindings)
             {
@@ -69,7 +67,7 @@ namespace Seanzo.PostProcess.Player
 
             foreach ((VolumeParameter parameter, ParameterBinding binding) in resolved)
             {
-                if (_running.TryGetValue(parameter, out Coroutine active) && active != null)
+                if (_running.Contains(parameter))
                 {
                     return;
                 }
@@ -82,7 +80,8 @@ namespace Seanzo.PostProcess.Player
                     _neutral[parameter] = VolumeParameterAccess.ReadValue(parameter);
                 }
 
-                _running[parameter] = StartCoroutine(PlayBinding(parameter, binding));
+                _running.Add(parameter);
+                StartCoroutine(PlayBinding(parameter, binding));
             }
         }
 
@@ -139,7 +138,7 @@ namespace Seanzo.PostProcess.Player
             }
             finally
             {
-                _running[parameter] = null;
+                _running.Remove(parameter);
             }
         }
 
@@ -155,6 +154,16 @@ namespace Seanzo.PostProcess.Player
                 yield return null;
             }
             VolumeParameterAccess.Write(parameter, to);
+        }
+
+        // VolumeParameter compares by value, so two parameters with the same value count as one
+        // and a key is lost as soon as its value animates. Track each parameter by reference.
+        sealed class ParameterIdentity : IEqualityComparer<VolumeParameter>
+        {
+            public static readonly ParameterIdentity Instance = new();
+
+            public bool Equals(VolumeParameter a, VolumeParameter b) => ReferenceEquals(a, b);
+            public int GetHashCode(VolumeParameter parameter) => RuntimeHelpers.GetHashCode(parameter);
         }
     }
 }
