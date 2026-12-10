@@ -6,3 +6,6 @@ All notable changes to this package are documented here. The format follows [Kee
 
 ### Added
 - Initial package scaffold: manifest, runtime assembly definition, folder structure.
+
+### Fixed
+- `EffectPlayer` tracks parameters by reference. Two parameters with the same value no longer count as a duplicate binding, and a second `Play` during an effect no longer captures a half-animated value as the neutral.
